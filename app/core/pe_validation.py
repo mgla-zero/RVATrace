@@ -7,6 +7,56 @@ from app.core.reference_audit import parse_reference
 from app.analysis.feature_validation import locate_reference_rva, alias_groups
 
 
+def read_pe_architecture(path):
+    """Inspect only PE headers; safe to call synchronously during preflight."""
+    with Path(path).open('rb') as fp:
+        size = fp.seek(0, 2)
+        fp.seek(0)
+        dos = fp.read(64)
+        if len(dos) != 64 or dos[:2] != b'MZ':
+            raise ValueError('Файл не является PE (нет заголовка MZ)')
+        offset, = struct.unpack_from('<I', dos, 0x3C)
+        if offset < 64 or offset + 26 > size:
+            raise ValueError('Неверное смещение заголовка PE')
+        fp.seek(offset)
+        header = fp.read(26)
+        if len(header) != 26 or header[:4] != b'PE\0\0':
+            raise ValueError('Неверный заголовок PE')
+        machine, sections, _, _, _, optional_size, _ = struct.unpack_from('<HHIIIHH', header, 4)
+        magic, = struct.unpack_from('<H', header, 24)
+        if magic not in (0x10B, 0x20B) or optional_size < 64:
+            raise ValueError('Неподдерживаемый или неполный OptionalHeader PE')
+        if offset + 24 + optional_size + sections * 40 > size:
+            raise ValueError('Повреждён заголовок или таблица секций PE')
+        bits = 64 if magic == 0x20B else 32
+        # Recognized architectures must agree with the PE optional-header type.
+        expected = {0x14C: 32, 0x8664: 64, 0x1C0: 32, 0x1C4: 32, 0xAA64: 64, 0x200: 64}
+        if machine in expected and expected[machine] != bits:
+            raise ValueError('Архитектура PE не соответствует типу OptionalHeader')
+        return machine, bits
+
+
+ARCHITECTURE_WARNING_PREFIX = 'Архитектура DLL:'
+
+
+def architecture_label(architecture):
+    machine, bits = architecture
+    name = {0x14C: 'x86', 0x8664: 'x64', 0x1C0: 'ARM', 0x1C4: 'ARMNT',
+            0xAA64: 'ARM64', 0x200: 'IA64'}.get(machine, f'Machine 0x{machine:04X}')
+    return f'{name} ({bits} бит)'
+
+
+def architecture_warnings(known, target, interface_requested=False):
+    messages = []
+    if known != target:
+        messages.append(f'{ARCHITECTURE_WARNING_PREFIX} известная — {architecture_label(known)}, '
+                        f'новая — {architecture_label(target)}. Результаты могут быть ненадёжными.')
+    if interface_requested and (known != (0x8664, 64) or target != (0x8664, 64)):
+        messages.append(f'{ARCHITECTURE_WARNING_PREFIX} интерфейсный экспорт рассчитан на x64 PE32+; '
+                        'этот этап может быть недоступен.')
+    return messages
+
+
 class PEImage:
     def __init__(self, path):
         self.data = Path(path).read_bytes()

@@ -48,7 +48,7 @@ from app.analysis.table_usage_verify import prepare_use_export
 from app.analysis.automatic_recovery import run_automatic_recovery
 from app.reports.rva_export import make_review, write_preview, save_approvals, export_approved_toml, approval_document
 from app.core.pe_validation import PEImage
-from app.core.pe_validation import validate_reference
+from app.core.pe_validation import validate_reference, read_pe_architecture, architecture_warnings
 from app.core.reference_audit import parse_reference, build_reference_audit
 
 from app.version import APP_NAME, APP_VERSION
@@ -134,6 +134,9 @@ def run_pair(ghidra_home, known_dll, target_dll, reference_toml, output_dir,
     for file in (known, target):
         if not file.is_file() or file.suffix.lower() not in ('.dll', '.exe'):
             raise ValueError('Не найден DLL/EXE: ' + str(file))
+    for warning in architecture_warnings(read_pe_architecture(known), read_pe_architecture(target),
+                                         bool(interface_reference_toml)):
+        progress('Внимание: '+warning)
     refs = parse_reference(reference_toml)
     def initial_hash(path):
         if current() is None:return sha256(path)

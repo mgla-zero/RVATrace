@@ -7,6 +7,7 @@ from app.core.cache_engine import (find_headless, project_dir, ghidra_build_fing
 from app.ghidra.vt_cache import cache_paths, VT_CACHE_SCHEMA
 from app.ghidra.vt_bridge import md5_file
 from app.core.reference_audit import parse_reference
+from app.core.pe_validation import read_pe_architecture, architecture_warnings
 from app.ghidra.auto_bsim import _key, SCHEMA, DB_TEMPLATE, find_bsim
 
 
@@ -21,6 +22,18 @@ def path_issues(ctx, base):
         if not raw:problems.append(label+': не указан файл');continue
         p=Path(raw).expanduser()
         if not p.is_file() or p.suffix.lower() not in suffixes:problems.append(label+': файл не найден или неверный формат')
+    architectures = {}
+    for key,label in (('known','Известная DLL'),('target','Новая DLL')):
+        raw = str(ctx.get(key,'')).strip()
+        if not raw or any(issue.startswith(label+':') for issue in problems):
+            continue
+        try:
+            architectures[key] = read_pe_architecture(Path(raw).expanduser())
+        except (OSError, ValueError) as exc:
+            problems.append(label+': '+str(exc))
+    if len(architectures) == 2:
+        problems.extend(architecture_warnings(architectures['known'], architectures['target'],
+            bool(ctx.get('interface_toml'))))
     try:
         if not str(ctx.get('ghidra','')).strip():raise ValueError('empty')
         find_headless(ctx['ghidra'])

@@ -36,6 +36,7 @@ from app.ui.shared.display_text import display_stage,display_log
 from app.core.cache_engine import app_dir
 
 from app.local_setup import startup_defaults
+from app.paths import installation_path_warning
 from app.version import APP_NAME, APP_VERSION as VERSION
 from app.ui.qt_branding import prepare_windows_identity, configure_application
 SETTINGS=app_dir()/'qt_settings.json'
@@ -397,7 +398,7 @@ class MainWindow(QMainWindow):
             if required:QMessageBox.warning(self,'Проверь входные данные','\n'.join(required));return
             disabled=[NAMES[k] for k in OPTIONS if DEFAULTS[k] and not self.checks[k].isChecked()]
             if disabled:warnings.append('Отключены проверки: '+', '.join(disabled))
-            if warnings and QMessageBox.question(self,'Предупреждение','\n'.join(warnings)+'\n\nЧасть проверок может быть пропущена, надёжность результатов может снизиться. Продолжить?')!=QMessageBox.StandardButton.Yes:return
+            if warnings and QMessageBox.question(self,'Предупреждение','\n'.join(warnings)+'\n\nЧасть проверок может быть пропущена, надёжность результатов может снизиться. Продолжить?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)!=QMessageBox.StandardButton.Yes:return
             op=AnalysisOperation(request);op.start()
         except Exception as exc:QMessageBox.critical(self,'Ошибка запуска',str(exc));return
         self.cancel_history();self.invalidate_export();self.operation=op;self.historical=False;self.run_snapshot=self.analysis_inputs();self.terminal=None;self.started=time.monotonic();self.log_records=[];self.log.clear();self.output.clear();self.open_folder_button.setEnabled(False)
@@ -505,6 +506,11 @@ def main():
     app=QApplication(sys.argv);app.setStyle('Fusion');configure_application(app);install_translations(app)
     if sys.platform=='win32':app.setFont(QFont('Segoe UI',10))
     # MainWindow applies the saved theme before constructing its pages.
-    win=MainWindow();win.show();return app.exec()
+    win=MainWindow();win.show()
+    if sys.platform=='win32':
+        warning=installation_path_warning(win.base_dir)
+        if warning:
+            QMessageBox.warning(win,'Путь к приложению',warning)
+    return app.exec()
 
 if __name__=='__main__':sys.exit(main())

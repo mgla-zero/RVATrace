@@ -14,7 +14,7 @@ from app.reports.result_storage import result_state, select_run
 from app.version import APP_NAME, APP_VERSION
 from app.core.pipeline_control import OPTIONS
 from app.core.reference_audit import parse_reference
-from app.core.pe_validation import PEImage
+from app.core.pe_validation import PEImage, ARCHITECTURE_WARNING_PREFIX
 from app.analysis.interface_toml import parse_template
 from app.core.analyzer_app import load_location_hints
 from app.ui.qt_backend import DEFAULTS, AnalysisOperation, prepare_request
@@ -82,6 +82,7 @@ def make_parser():
         s.add_argument('--config', type=Path, help='JSON-конфигурация; флаги имеют приоритет')
         s.add_argument('--enable', action='append', choices=tuple(OPTIONS), default=argparse.SUPPRESS, metavar='ALGORITHM', help='Включить алгоритм (можно повторять)')
         s.add_argument('--disable', action='append', choices=tuple(OPTIONS), default=argparse.SUPPRESS, metavar='ALGORITHM', help='Отключить алгоритм (можно повторять)')
+        s.add_argument('--allow-architecture-mismatch', action='store_true', help='Явно подтвердить предупреждения об архитектуре DLL (в том числе в JSON-режиме)')
         s.add_argument('--list-algorithms', action='store_true', help='Показать идентификаторы и стандартное состояние алгоритмов')
         logs = s.add_mutually_exclusive_group()
         logs.add_argument('--verbose', dest='log', action='store_const', const='verbose', default=argparse.SUPPRESS, help='Подробный журнал')
@@ -358,6 +359,12 @@ def _main(argv, event=None):
         for warning in warnings:
             if event: event('warning', message=warning)
             print('Внимание: '+warning,file=sys.stderr,flush=True)
+        if any(ARCHITECTURE_WARNING_PREFIX in w for w in warnings) and not args.allow_architecture_mismatch:
+            if event or not sys.stdin.isatty():
+                raise InputError('Для продолжения с предупреждением об архитектуре явно укажи --allow-architecture-mismatch')
+            print('Всё равно продолжить анализ? [y/N]: ', end='', file=sys.stderr, flush=True)
+            if sys.stdin.readline().strip().casefold() not in ('y', 'yes', 'д', 'да'):
+                raise InputError('Анализ отменён: предупреждение об архитектуре не подтверждено')
         return execute(request,log,export_mode=getattr(args,'export',cfg.get('export','none')),overwrite=getattr(args,'overwrite',cfg.get('overwrite',False)),**extra)
     except ParameterError as exc:
         code,prefix,message=2,'Ошибка параметров: ',str(exc)
